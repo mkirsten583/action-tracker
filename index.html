@@ -141,6 +141,8 @@
   .icon-link{color:var(--text-faint);text-decoration:none;}
   .icon-link:hover{color:var(--biz);}
   .clip{color:var(--text-faint);margin-left:4px;}
+  .dept-tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:3px;font-size:11.5px;
+    background:rgba(76,139,245,.12);color:#8FB4F7;vertical-align:bottom;}
   .parent-tag{display:inline-block;margin-left:8px;padding:1px 7px;border-radius:3px;font-size:11.5px;
     background:rgba(255,255,255,.05);color:var(--text-faint);max-width:320px;overflow:hidden;
     text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom;}
@@ -347,13 +349,14 @@
     </div>
 
     <div class="filters">
-      <input type="text" class="search-input" id="searchInput" placeholder="Search description or source…">
+      <input type="text" class="search-input" id="searchInput" placeholder="Search description, source or department…">
       <select id="priorityFilter">
         <option value="">All priorities</option>
         <option value="Critical">Critical</option><option value="High">High</option>
         <option value="Medium">Medium</option><option value="Low">Low</option>
       </select>
       <select id="sourceFilter"><option value="">All sources</option></select>
+      <select id="deptFilter"><option value="">All departments</option></select>
       <select id="sortSelect">
         <option value="due_asc">Due (soonest)</option>
         <option value="due_desc">Due (latest)</option>
@@ -389,6 +392,11 @@
         <datalist id="sourceOptions"></datalist></div>
       <div class="field"><label>Category</label>
         <select id="fCategory"><option value="Business">Business</option><option value="Personal">Personal</option></select></div>
+    </div>
+    <div class="field" id="deptField">
+      <label>Department</label>
+      <input type="text" id="fDepartment" list="deptOptions" autocomplete="off" placeholder="Type a new department, or pick a used one">
+      <datalist id="deptOptions"></datalist>
     </div>
     <div class="field-row">
       <div class="field"><label>Priority</label>
@@ -543,7 +551,7 @@ const CONFIG = {
 };
 /* ===================================================================== */
 
-const VERSION = '2026-10-26b · sign-in fixes + status bar clears Menu';
+const VERSION = '2026-12-04 · department on business actions';
 const SCOPES = ['User.Read', 'Files.ReadWrite'];
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 const LS = { items:'at_items_cache', ops:'at_pending_ops', dataFile:'at_data_file', attach:'at_attach_folder', group:'at_group_subs', lastUser:'at_last_user', noAuto:'at_no_auto_signin' };
@@ -1247,18 +1255,33 @@ function parentOptions(forId){
               .sort((a,b) => a.description.localeCompare(b.description));
 }
 
-/* ---------------- Sources ---------------- */
-function knownSources(){
+/* ---------------- Remembered values (source, department) ---------------- */
+/* Both fields offer what has been used before, so spelling stays consistent and nothing
+   has to be maintained by hand: the list is simply whatever the actions currently contain. */
+function knownValues(field){
   const seen = new Map();
-  items.forEach(i => { const s = (i.source || '').trim(); if(s && !seen.has(s.toLowerCase())) seen.set(s.toLowerCase(), s); });
+  items.forEach(i => {
+    const v = (i[field] || '').trim();
+    if(v && !seen.has(v.toLowerCase())) seen.set(v.toLowerCase(), v);
+  });
   return [...seen.values()].sort((a,b) => a.localeCompare(b));
 }
+function knownSources(){ return knownValues('source'); }
+function knownDepartments(){ return knownValues('department'); }
+
+function fillPickers(values, datalistId, selectId, allLabel){
+  $(datalistId).innerHTML = values.map(v => `<option value="${escapeHtml(v)}">`).join('');
+  const sel = $(selectId), cur = sel.value;
+  sel.innerHTML = `<option value="">${allLabel}</option>`
+    + values.map(v => `<option value="${escapeHtml(v)}">${escapeHtml(v)}</option>`).join('');
+  sel.value = values.includes(cur) ? cur : '';
+}
 function refreshSourceLists(){
-  const sources = knownSources();
-  $('sourceOptions').innerHTML = sources.map(s => `<option value="${escapeHtml(s)}">`).join('');
-  const sel = $('sourceFilter'), cur = sel.value;
-  sel.innerHTML = '<option value="">All sources</option>' + sources.map(s => `<option value="${escapeHtml(s)}">${escapeHtml(s)}</option>`).join('');
-  sel.value = sources.includes(cur) ? cur : '';
+  fillPickers(knownSources(), 'sourceOptions', 'sourceFilter', 'All sources');
+  const depts = knownDepartments();
+  fillPickers(depts, 'deptOptions', 'deptFilter', 'All departments');
+  // nothing to filter by until a department has been used at least once
+  $('deptFilter').style.display = depts.length ? '' : 'none';
 }
 
 /* ---------------- Chart ---------------- */
@@ -1391,10 +1414,14 @@ function render(){
 
   const pf = $('priorityFilter').value;
   if(pf) list = list.filter(i => i.priority === pf);
+  const df = $('deptFilter').value;
+  if(df) list = list.filter(i => (i.department || '').trim().toLowerCase() === df.toLowerCase());
   const sf = $('sourceFilter').value;
   if(sf) list = list.filter(i => (i.source || '').trim().toLowerCase() === sf.toLowerCase());
   const q = $('searchInput').value.trim().toLowerCase();
-  if(q) list = list.filter(i => (i.description || '').toLowerCase().includes(q) || (i.source || '').toLowerCase().includes(q));
+  if(q) list = list.filter(i => (i.description || '').toLowerCase().includes(q)
+    || (i.source || '').toLowerCase().includes(q)
+    || (i.department || '').toLowerCase().includes(q));
 
   renderChart(list);
   renderTodayPanel(list);
@@ -1446,13 +1473,15 @@ function render(){
     if(depth) tr.classList.add('child-row');
     const prog = progressOf(item.id);
     const oneNote = item.oneNoteLink ? `<a class="icon-link" href="${escapeHtml(item.oneNoteLink)}" target="_blank" title="Open in OneNote">📓</a>` : '';
+    const deptTag = item.department
+      ? `<span class="dept-tag" title="Department">${escapeHtml(item.department)}</span>` : '';
     const parentOf = item.parentId ? items.find(x => x.id === item.parentId) : null;
     const parentTag = (!groupSubs && parentOf)
       ? `<span class="parent-tag" title="Part of: ${escapeHtml(parentOf.description)}">↳ ${escapeHtml(parentOf.description.length > 45 ? parentOf.description.slice(0, 45) + '…' : parentOf.description)}</span>` : '';
     const attN = (item.attachments || []).length;
     const clip = attN ? `<span class="clip" title="${attN} attached file${attN > 1 ? 's' : ''}">📎${attN > 1 ? attN : ''}</span>` : '';
     tr.innerHTML = `
-      <td class="desc-cell"><div>${escapeHtml(item.description)}</div><div class="source-text">${escapeHtml(item.source || '')} ${oneNote}${clip}${parentTag}</div>${item.status === 'Closed' && item.closeComment ? `<div class="closed-note">✓ ${escapeHtml(item.closeComment)}</div>` : ''}${prog ? progressBar(prog) : ''}</td>
+      <td class="desc-cell"><div>${escapeHtml(item.description)}</div><div class="source-text">${escapeHtml(item.source || '')} ${oneNote}${clip}${deptTag}${parentTag}</div>${item.status === 'Closed' && item.closeComment ? `<div class="closed-note">✓ ${escapeHtml(item.closeComment)}</div>` : ''}${prog ? progressBar(prog) : ''}</td>
       <td class="c-pri"><span class="pri-dot" style="background:${PRIORITY_COLOR[item.priority]}"></span>${item.priority}</td>
       <td class="c-cat"><span class="pill ${item.category === 'Business' ? 'pill-biz' : 'pill-personal'}">${item.category}</span></td>
       <td class="c-due mono">${fmtDate(item.dueDate)}</td>
@@ -1521,7 +1550,15 @@ $('groupToggle').addEventListener('click', () => {
   render();
 });
 $('searchInput').addEventListener('input', render);
-['priorityFilter','sourceFilter','sortSelect'].forEach(id => $(id).addEventListener('change', render));
+['priorityFilter','sourceFilter','deptFilter','sortSelect'].forEach(id => $(id).addEventListener('change', render));
+$('fCategory').addEventListener('change', syncDeptField);
+
+// Department applies to Business actions only, so the field follows the category picker.
+function syncDeptField(){
+  const business = $('fCategory').value === 'Business';
+  $('deptField').style.display = business ? '' : 'none';
+  if(!business) $('fDepartment').value = '';
+}
 
 /* ---------------- Add / edit modal ---------------- */
 function renderKidList(parent){
@@ -1543,6 +1580,8 @@ function openModal(item, presetParentId){
   $('fDescription').value = item ? item.description : '';
   $('fSource').value = item ? (item.source || '') : '';
   $('fCategory').value = item ? item.category : 'Business';
+  $('fDepartment').value = item ? (item.department || '') : '';
+  syncDeptField();
   $('fPriority').value = item ? item.priority : 'Medium';
   $('fDueDate').value = item ? (item.dueDate || '') : todayStr();
   $('fOneNote').value = item ? (item.oneNoteLink || '') : '';
@@ -1598,10 +1637,16 @@ $('saveBtn').addEventListener('click', () => {
   if(!description){ $('fDescription').focus(); return; }
   const typed = $('fSource').value.trim();
   const matched = knownSources().find(s => s.toLowerCase() === typed.toLowerCase());
+  const category = $('fCategory').value;
+  const typedDept = $('fDepartment').value.trim();
+  const matchedDept = knownDepartments().find(d => d.toLowerCase() === typedDept.toLowerCase());
+  // Department belongs to Business actions only; switching to Personal drops it.
+  const department = category === 'Business' ? (matchedDept || typedDept) : '';
   const payload = {
     description,
     source: matched || typed,
-    category: $('fCategory').value,
+    category,
+    department,
     priority: $('fPriority').value,
     dueDate: $('fDueDate').value,
     oneNoteLink: $('fOneNote').value.trim(),
