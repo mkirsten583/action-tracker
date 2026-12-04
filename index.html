@@ -16,6 +16,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@azure/msal-browser@4.30.0/lib/msal-browser.min.js"
         integrity="sha384-RGxxfG5yRS8DLU7ZJ8OoLhbV/BsJFHyPuMVHrTLbpj3t5Z15LnviJmaznKY/a7LZ"
         crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
 <style>
   :root{
     --bg:#14181D; --panel:#1A1F26; --panel-raised:#20262E;
@@ -176,6 +177,7 @@
   .attach-size{color:var(--text-faint);font-size:11px;font-family:'IBM Plex Mono',monospace;}
   .attach-none{color:var(--text-faint);font-size:12.5px;margin-bottom:8px;}
   .attach-msg{color:var(--text-dim);font-size:12px;margin-top:6px;}
+  .attach-old{color:var(--text-faint);font-size:11px;}
   .attach-msg.warn{color:var(--high);}
 
   .prog{display:flex;align-items:center;gap:8px;margin-top:5px;max-width:260px;}
@@ -194,6 +196,8 @@
   .kid-meta{font-family:'IBM Plex Mono',monospace;font-size:11px;color:var(--text-faint);white-space:nowrap;}
   .kid-none{color:var(--text-faint);font-size:12.5px;margin-bottom:8px;}
   .close-warn{color:var(--high);font-size:12.5px;margin:-6px 0 12px;}
+  .choice-list{display:flex;flex-direction:column;gap:8px;margin-top:4px;}
+  .choice-list .btn{width:100%;text-align:left;padding:11px 14px;}
   .close-desc{background:var(--panel);border:1px solid var(--line);border-radius:4px;padding:10px 12px;
     font-size:13.5px;margin-bottom:14px;color:var(--text);}
   .closed-note{color:var(--ok);font-size:12.5px;margin-top:3px;}
@@ -223,6 +227,8 @@
   .gate-card{max-width:380px;text-align:center;}
   .gate-card h2{font-size:19px;margin:14px 0 8px;}
   .gate-card p{color:var(--text-dim);font-size:14px;margin:0 0 20px;}
+  .gate-card .field{text-align:left;}
+  .gate-err{color:var(--crit);font-size:12.5px;margin:-6px 0 12px;text-align:left;}
   .gate-logo{width:64px;height:64px;border-radius:14px;object-fit:cover;display:inline-block;}
 
   ::-webkit-scrollbar{width:10px;height:10px;}
@@ -489,22 +495,29 @@
       <div class="set-row" style="margin-top:8px"><a class="btn btn-ghost btn-small" id="openFullLink" href="#" target="_blank" rel="noopener" style="display:none;text-decoration:none">Open full page &#8599;</a></div>
     </div>
     <div class="set-block">
-      <div class="set-label">Data file</div>
-      <div class="set-row"><div><div class="set-value" id="setDataName">Not chosen</div><div class="set-path" id="setDataPath"></div></div>
-        <button class="btn btn-ghost btn-small" id="changeDataBtn">Change</button></div>
+      <div class="set-label">Where the actions live</div>
+      <div class="set-value" id="setStore">Supabase · Browser Tools</div>
+      <div class="set-path" id="setStoreDetail"></div>
     </div>
     <div class="set-block">
-      <div class="set-label">Attachments folder</div>
-      <div class="set-row"><div><div class="set-value" id="setAttachName">Not chosen</div><div class="set-path" id="setAttachPath"></div></div>
-        <button class="btn btn-ghost btn-small" id="changeAttachBtn">Change</button></div>
+      <div class="set-label">Copy in OneDrive</div>
+      <div class="set-row">
+        <div><div class="set-value" id="setMirror">—</div>
+          <div class="set-path">Keeps the Project Manager, Calendar, Monday email and dashboard working</div></div>
+        <button class="btn btn-ghost btn-small" id="mirrorNowBtn">Update now</button>
+      </div>
     </div>
     <div class="set-block">
       <div class="set-label">Backup</div>
       <div class="set-buttons">
+        <button class="btn btn-ghost btn-small" id="backupBtn">Back up to OneDrive</button>
+        <button class="btn btn-ghost btn-small" id="restoreBtn">Restore a backup</button>
+        <button class="btn btn-ghost btn-small" id="copyOldBtn">Copy old attachments</button>
         <button class="btn btn-ghost btn-small" id="exportBtn">Export copy</button>
         <button class="btn btn-ghost btn-small" id="importBtn">Import copy</button>
-        <input type="file" id="importInput" accept=".json,application/json" style="display:none;">
+        <input type="file" id="importInput" accept=".json,.gz,application/json" style="display:none;">
       </div>
+      <div class="set-path" id="backupMsg" style="margin-top:8px"></div>
     </div>
     <div class="set-block">
       <div class="set-label">Version</div>
@@ -514,28 +527,20 @@
   </div>
 </div>
 
-<!-- OneDrive browser -->
-<div class="modal-backdrop top" id="pickerBackdrop">
-  <div class="modal">
-    <h3 id="pickerTitle">Choose from OneDrive</h3>
-    <div class="crumbs" id="pickerCrumbs"></div>
-    <div class="pick-list" id="pickerList"></div>
-    <div class="modal-actions">
-      <button class="btn btn-ghost btn-small" id="pickerNewBtn">New folder</button>
-      <div class="modal-actions-right">
-        <button class="btn btn-ghost" id="pickerCancelBtn">Cancel</button>
-        <button class="btn" id="pickerActionBtn">Use this folder</button>
-      </div>
-    </div>
-  </div>
-</div>
-
 <!-- Sign-in / setup gate -->
 <div class="gate" id="gate">
   <div class="gate-card">
     <img class="gate-logo" src="icon-180.png" alt="">
     <h2 id="gateTitle">Action Tracker</h2>
     <p id="gateText"></p>
+    <form id="sbForm" style="display:none;margin-top:4px">
+      <div class="field"><label>Email</label>
+        <input type="email" id="sbEmail" autocomplete="username" required placeholder="The Browser Tool email"></div>
+      <div class="field"><label>Password</label>
+        <input type="password" id="sbPw" autocomplete="current-password" required></div>
+      <div class="gate-err" id="sbErr" style="display:none"></div>
+      <button class="btn" type="submit" id="sbGo" style="width:100%">Sign in</button>
+    </form>
     <button class="btn" id="gateBtn" style="display:none;"></button>
     <p><a id="gateFullLink" href="#" target="_blank" rel="noopener" style="display:none;font-size:13px">Open full page &#8599;</a></p>
   </div>
@@ -551,17 +556,33 @@ const CONFIG = {
 };
 /* ===================================================================== */
 
-const VERSION = '2026-12-04 · department on business actions';
+const VERSION = '2026-12-04b · actions v2.0 (Supabase)';
 const SCOPES = ['User.Read', 'Files.ReadWrite'];
 const GRAPH = 'https://graph.microsoft.com/v1.0';
-const LS = { items:'at_items_cache', ops:'at_pending_ops', dataFile:'at_data_file', attach:'at_attach_folder', group:'at_group_subs', lastUser:'at_last_user', noAuto:'at_no_auto_signin' };
-const SIMPLE_UPLOAD_MAX = 4 * 1024 * 1024;
-const CHUNK = 327680 * 10;
-const DATA_FILE_NAME = 'action-tracker-data.json';
 
-let msalApp = null, account = null;
-let items = [], pendingOps = [], eTag = null;
-let dataFile = null, attachFolder = null;
+/* Supabase project "Browser Tools" — the same project and the same sign-in as the Exercise Tool.
+   The address and publishable key are safe in a public page; row-level security keeps each
+   signed-in user to their own rows and their own files. */
+const SB_URL = 'https://wdbtaxrkuflttpmjsbio.supabase.co';
+const SB_KEY = 'sb_publishable_KLD_TY9p-UfYlIbC0EP1RQ_1a7c8Gss';
+const AUTH_KEY = 'action-sb-auth-v1', DOC_KEY = 'main', FILE_BUCKET = 'action-files';
+
+/* OneDrive is no longer the store — only a one-way copy plus backups. The copy keeps the
+   Project Manager, the Calendar's due-action pills, WeekAhead.ps1 and the Touch Dashboard working. */
+const ONEDRIVE_DATA_PATH = 'marc.kirsten/Browser Tools/Action Tracking/action-tracker-data.json';
+const BACKUP_FOLDER      = 'marc.kirsten/Browser Tools/Action Tracking/Backup';
+const OLD_ATTACH_PATH    = 'marc.kirsten/Browser Tools/Action Tracking/Attachments';
+
+const LS = { items:'at_items_cache', ops:'at_pending_ops', attach:'at_attach_folder',
+             group:'at_group_subs', lastUser:'at_last_user', noAuto:'at_no_auto_signin',
+             dbRev:'at_dbrev_v1', mirror:'at_mirror_v1', email:'at_sb_email_v1' };
+
+let msalApp = null, account = null;          // Microsoft: only for the OneDrive copy, backups and old attachments
+let sb = null, sbUser = null;                // Supabase: where the actions actually live
+let dbRev = lsGet('at_dbrev_v1', 0) || 0;    // revision this page last read, so two devices cannot overwrite each other
+let insertOk = false;                        // true once we know whether a row exists for this sign-in
+let items = [], pendingOps = [];
+let attachFolder = null;   // remembered only to find files attached before the move
 let saving = false, saveAgain = false, saveTimer = null, retryTimer = null;
 let currentView = 'dashboard', currentBucket = null;
 let groupSubs = false;   // false = sort every action together; true = keep sub-actions under their parent
@@ -584,7 +605,6 @@ function fmtDate(iso){
   return new Date(iso + 'T00:00:00').toLocaleDateString('en-AU', {day:'numeric', month:'short', year:'numeric'});
 }
 function fmtSize(b){ if(b < 1024) return b + ' B'; if(b < 1048576) return (b/1024).toFixed(0) + ' KB'; return (b/1048576).toFixed(1) + ' MB'; }
-function safeName(s){ return (s || 'file').replace(/[\\/:*?"<>|]/g, '_').replace(/[\s.]+$/, '').slice(0, 120) || 'file'; }
 
 function setStatus(state, text){
   $('fileDot').className = 'dot ' + (state || '');
@@ -698,31 +718,7 @@ async function signIn(){
   }
 }
 
-/* Signed out but remembered (e.g. tokens expired): bounce to Microsoft automatically — at most
-   once per 5 minutes so a failed attempt can never loop. Skipped after an explicit Sign out. */
-function tryAutoSignIn(){
-  if(FRAMED) return false;   // can't redirect inside a frame — the user taps the button and a popup opens
-  if(!rememberedUser() || lsGet(LS.noAuto, false)) return false;
-  let last = 0; try{ last = parseInt(sessionStorage.getItem('at_auto_tried') || '0', 10) || 0; }catch(_){}
-  if(Date.now() - last < 5 * 60 * 1000) return false;
-  try{ sessionStorage.setItem('at_auto_tried', String(Date.now())); }catch(_){}
-  showGate('Action Tracker', 'Signing you in as ' + rememberedUser() + '…');
-  signIn();
-  // If the browser never actually navigates (restored from the back button, redirect blocked),
-  // stop showing "signing you in" and offer the button instead.
-  setTimeout(() => {
-    if(!account){
-      clearStuckInteraction();
-      showGate('Action Tracker', 'Continue as ' + rememberedUser() + '.', 'Continue with Microsoft', signIn);
-      setStatus('', 'Signed out');
-    }
-  }, 15000);
-  return true;
-}
-
 async function signOut(){
-  if(pendingOps.length && !confirm('Some changes have not reached OneDrive yet. Sign out anyway? They will be lost.')) return;
-  lsSet(LS.ops, []); lsSet(LS.items, []);
   lsSet(LS.noAuto, true);   // explicit sign-out: don't bounce straight back in
   await msalApp.logoutRedirect({ account });
 }
@@ -775,7 +771,48 @@ function childRef(folderId, name){
   return folderId === 'root' ? `/me/drive/root:/${n}` : `/me/drive/items/${folderId}:/${n}`;
 }
 
-/* ---------------- Data sync ---------------- */
+/* OneDrive by path rather than by file id — the copy, the backups and the old attachments all
+   live at fixed, known paths now, so nothing has to be picked by hand. */
+const pathRef = path => '/me/drive/root:/' + path.split('/').map(encodeURIComponent).join('/');
+async function graphGetText(path){
+  const r = await graph(pathRef(path) + ':/content', { cache:'no-store' });
+  if(r.status === 404) return null;
+  if(!r.ok) throw await graphError(r);
+  return r.text();
+}
+async function graphPutText(path, text, type = 'application/json'){
+  const r = await graph(pathRef(path) + ':/content', { method:'PUT', headers:{ 'Content-Type': type }, body: text });
+  if(!r.ok) throw await graphError(r);
+  return r.json();
+}
+async function graphPutBytes(path, bytes, type = 'application/octet-stream'){
+  const r = await graph(pathRef(path) + ':/content', { method:'PUT', headers:{ 'Content-Type': type }, body: bytes });
+  if(!r.ok) throw await graphError(r);
+  return r.json();
+}
+/* Create each folder in turn; one that already exists is left alone. */
+async function ensureFolderChain(path){
+  const parts = path.split('/').filter(Boolean);
+  let parentId = 'root';
+  for(const name of parts){
+    try{
+      const got = await graphJson(childRef(parentId, name));
+      parentId = got.id; continue;
+    }catch(e){ if(e.status !== 404) throw e; }
+    const base = parentId === 'root' ? '/me/drive/root/children' : `/me/drive/items/${parentId}/children`;
+    const made = await graphJson(base, { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ name, folder:{}, '@microsoft.graph.conflictBehavior':'replace' }) });
+    parentId = made.id;
+  }
+  return parentId;
+}
+
+/* ---------------- Data sync (Supabase) ----------------
+   The actions live in one Supabase row (table action_docs, key "main") guarded by a `rev`
+   counter. Local edits are kept as a queue of operations, exactly as before, which is what
+   makes offline work and two devices safe: when someone else has saved first, this page
+   re-reads their version and replays its own queued changes on top, rather than asking
+   which copy to throw away. */
 function applyOps(base, ops){
   let list = base.map(x => ({...x}));
   for(const op of ops){
@@ -794,45 +831,55 @@ function persistLocal(){ lsSet(LS.items, items); lsSet(LS.ops, pendingOps); }
 function commit(op){ items = applyOps(items, [op]); pendingOps.push(op); persistLocal(); render(); scheduleSave(); }
 function upsertItem(item){ item.updatedAt = Date.now(); commit({ type:'upsert', item: JSON.parse(JSON.stringify(item)) }); }
 
-async function fetchRemote(){
-  const meta = await graphJson(`/me/drive/items/${dataFile.id}`);
-  eTag = meta.eTag;
-  let text;
-  const url = meta['@microsoft.graph.downloadUrl'];
-  try{
-    const r = await fetch(url, { cache: 'no-store' });
-    if(!r.ok) throw new Error('download ' + r.status);
-    text = await r.text();
-  }catch(e){
-    const r = await graph(`/me/drive/items/${dataFile.id}/content`, { cache: 'no-store' });
-    if(!r.ok) throw await graphError(r);
-    text = await r.text();
-  }
-  if(!text.trim()) return [];
-  const parsed = JSON.parse(text);
-  return Array.isArray(parsed) ? parsed : (parsed.actions || []);
+const sbOk = () => !!(sb && sbUser);
+function setDbRev(v){ dbRev = v || 0; lsSet(LS.dbRev, dbRev); }
+function docPayload(){ return { schema:'action-tracker/1', savedAt:new Date().toISOString(), actions:items }; }
+function sbFail(e){
+  const m = (e && (e.message || e.error_description)) || String(e);
+  if(/Failed to fetch|NetworkError|load failed/i.test(m)) return 'Could not reach Supabase — check the connection';
+  if(/relation .* does not exist|schema cache/i.test(m)) return 'The tables are missing — run action-setup.sql in Supabase';
+  return m;
 }
 
-async function loadFromDrive(){
-  setStatus('dirty', 'Loading from OneDrive…');
-  const remote = await fetchRemote();
-  items = applyOps(remote, pendingOps);
-  persistLocal(); render();
-  if(pendingOps.length) saveNow(); else setSynced();
+function startSupabase(){
+  if(!window.supabase){ setStatus('error', 'The Supabase library did not load — check the connection and reload'); return false; }
+  try{
+    sb = window.supabase.createClient(SB_URL, SB_KEY, {
+      auth: { storageKey: AUTH_KEY, storage: pickStorage(), persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
+    });
+  }catch(e){ console.error(e); sb = null; setStatus('error', 'Could not start Supabase'); return false; }
+  sb.auth.onAuthStateChange(ev => { if(ev === 'SIGNED_OUT' && sbUser){ sbUser = null; render(); } });
+  return true;
+}
+function pickStorage(){
+  try{ const t = '__at_t'; localStorage.setItem(t, '1'); localStorage.removeItem(t); return localStorage; }
+  catch(e){ const m = {}; return { getItem:k => (k in m ? m[k] : null), setItem:(k,v) => { m[k] = String(v); }, removeItem:k => { delete m[k]; } }; }
 }
 
-async function refreshFromRemote(quiet){
-  if(!dataFile || !account) return;
-  if(pendingOps.length){ saveNow(); return; }
-  if(saving) return;
-  if(!quiet) setStatus('dirty', 'Refreshing…');
-  try{
-    const remote = await fetchRemote();
-    if(pendingOps.length || saving) return;   // a change arrived meanwhile; let the save handle it
-    items = remote; persistLocal(); render(); setSynced();
-  }catch(e){
-    setStatus('error', 'Could not reach OneDrive — showing last saved copy');
+async function dbRead(){
+  const r = await sb.from('action_docs').select('data,rev,updated_at').eq('key', DOC_KEY).maybeSingle();
+  if(r.error) throw r.error;
+  return r.data;
+}
+function actionsOf(doc){
+  if(!doc) return [];
+  const d = doc.data !== undefined ? doc.data : doc;
+  return Array.isArray(d) ? d : (d.actions || []);
+}
+/* Writes the whole tracker if nobody else saved since the revision this page read.
+   Returns the new revision, or null if someone else got in first. */
+async function putDoc(expect){
+  const doc = docPayload();
+  if(expect > 0){
+    const r = await sb.from('action_docs')
+      .update({ data:doc, rev:expect + 1, updated_at:new Date().toISOString() })
+      .eq('key', DOC_KEY).eq('rev', expect).select('rev');
+    if(r.error) throw r.error;
+    return r.data && r.data.length ? r.data[0].rev : null;
   }
+  const r = await sb.from('action_docs').insert({ user_id:sbUser.id, key:DOC_KEY, data:doc, rev:1 }).select('rev');
+  if(r.error){ if(r.error.code === '23505') return null; throw r.error; }
+  return r.data[0].rev;
 }
 
 function scheduleSave(){
@@ -842,173 +889,407 @@ function scheduleSave(){
 }
 
 async function saveNow(){
-  if(!dataFile || !account) return;
+  if(!sbOk()){ if(pendingOps.length) setStatus('error', waitingText()); return; }
   if(saving){ saveAgain = true; return; }
   if(!pendingOps.length){ setSynced(); return; }
+  if(dbRev === 0 && !insertOk){ setStatus('', 'Not set up yet'); return; }
   saving = true; clearTimeout(retryTimer);
   setStatus('dirty', 'Saving…');
   try{
     let done = false;
     for(let attempt = 0; attempt < 4 && !done; attempt++){
       const sentCount = pendingOps.length;
-      const body = JSON.stringify({ schema:'action-tracker/1', savedAt:new Date().toISOString(), actions:items }, null, 2);
-      const headers = { 'Content-Type': 'application/json' };
-      if(eTag) headers['If-Match'] = eTag;
-      const r = await graph(`/me/drive/items/${dataFile.id}/content`, { method:'PUT', headers, body });
-      if(r.status === 412){
-        // Another device saved first: pull their version, re-apply our changes on top, try again
-        const remote = await fetchRemote();
-        items = applyOps(remote, pendingOps);
-        render();
+      const nr = await putDoc(dbRev);
+      if(nr === null){
+        // Another device saved first: take their version and replay our queued changes on top.
+        const cur = await dbRead();
+        if(!cur){ setDbRev(0); continue; }
+        setDbRev(cur.rev);
+        items = applyOps(actionsOf(cur), pendingOps);
+        persistLocal(); render();
         continue;
       }
-      if(!r.ok) throw await graphError(r);
-      const meta = await r.json();
-      eTag = meta.eTag;
+      setDbRev(nr);
       pendingOps = pendingOps.slice(sentCount);
       persistLocal();
       done = true;
     }
     if(!done) throw new Error('kept clashing with another device');
-    if(pendingOps.length) saveAgain = true; else setSynced();
+    if(pendingOps.length) saveAgain = true; else { setSynced(); queueMirror(); }
   }catch(e){
     console.error(e);
-    const n = pendingOps.length;
-    setStatus('error', (navigator.onLine === false ? 'Offline' : 'Not saved') + ' — ' + n + ' change' + (n === 1 ? '' : 's') + ' waiting, will retry');
+    setStatus('error', waitingText(sbFail(e)));
     retryTimer = setTimeout(saveNow, 30000);
   }finally{
     saving = false;
     if(saveAgain){ saveAgain = false; saveNow(); }
   }
 }
-
-/* ---------------- OneDrive browser ---------------- */
-const picker = { mode:'file', stack:[], onDone:null };
-
-function openPicker(mode){
-  picker.mode = mode;
-  picker.stack = [{ id:'root', name:'OneDrive' }];
-  $('pickerTitle').textContent = mode === 'file' ? 'Choose your data file' : 'Choose attachments folder';
-  $('pickerActionBtn').textContent = mode === 'file' ? 'Create new data file here' : 'Use this folder';
-  $('pickerBackdrop').classList.add('open');
-  loadPickerFolder();
-}
-function closePicker(){ $('pickerBackdrop').classList.remove('open'); }
-function pickerPath(extra){
-  const parts = picker.stack.slice(1).map(s => s.name);
-  if(extra) parts.push(extra);
-  return '/' + parts.join('/');
+function waitingText(why){
+  const n = pendingOps.length;
+  const lead = why ? why : (navigator.onLine === false ? 'Offline' : 'Not saved');
+  return lead + ' — ' + n + ' change' + (n === 1 ? '' : 's') + ' waiting, will retry';
 }
 
-async function loadPickerFolder(){
-  const cur = picker.stack[picker.stack.length - 1];
-  $('pickerCrumbs').innerHTML = picker.stack.map((s, i) =>
-    `<span class="crumb ${i === picker.stack.length - 1 ? 'current' : ''}" data-crumb="${i}">${escapeHtml(s.name)}</span>`
-  ).join('<span>/</span>');
-  const list = $('pickerList');
-  list.innerHTML = '<div class="pick-hint">Loading…</div>';
+async function loadFromDb(){
+  setStatus('dirty', 'Loading…');
+  const cur = await dbRead();
+  if(!cur){ await firstRun(); return; }
+  setDbRev(cur.rev); insertOk = true;
+  items = applyOps(actionsOf(cur), pendingOps);
+  persistLocal(); render();
+  if(pendingOps.length) saveNow(); else { setSynced(); queueMirror(); }
+}
+
+async function refreshFromRemote(quiet){
+  if(!sbOk() || saving) return;
+  if(pendingOps.length){ saveNow(); return; }
+  if(!quiet) setStatus('dirty', 'Refreshing…');
   try{
-    const base = cur.id === 'root' ? '/me/drive/root/children' : `/me/drive/items/${cur.id}/children`;
-    let url = base + '?$top=200&$select=id,name,folder,file,size';
-    let all = [];
-    while(url && all.length < 2000){
-      const j = await graphJson(url);
-      all = all.concat(j.value || []);
-      url = j['@odata.nextLink'] || null;
-    }
-    const folders = all.filter(x => x.folder).sort((a,b) => a.name.localeCompare(b.name));
-    const files = picker.mode === 'file'
-      ? all.filter(x => x.file && /\.json$/i.test(x.name)).sort((a,b) => a.name.localeCompare(b.name)) : [];
-    if(!folders.length && !files.length){
-      list.innerHTML = `<div class="pick-hint">${picker.mode === 'file' ? 'No folders or .json files here.' : 'No sub-folders here.'}</div>`;
-      return;
-    }
-    list.innerHTML =
-      folders.map(f => `<div class="pick-row" data-folder="${f.id}" data-name="${escapeHtml(f.name)}"><span>📁</span><span class="pick-name">${escapeHtml(f.name)}</span><span class="nav-count">${f.folder.childCount ?? ''}</span></div>`).join('') +
-      files.map(f => `<div class="pick-row" data-file="${f.id}" data-name="${escapeHtml(f.name)}"><span>📄</span><span class="pick-name">${escapeHtml(f.name)}</span><span class="nav-count">${fmtSize(f.size || 0)}</span></div>`).join('');
+    const cur = await dbRead();
+    if(!cur) return;
+    if(pendingOps.length || saving) return;   // a change arrived meanwhile; let the save handle it
+    setDbRev(cur.rev); insertOk = true;
+    items = actionsOf(cur); persistLocal(); render(); setSynced(); queueMirror();
   }catch(e){
-    list.innerHTML = `<div class="pick-hint">Could not list this folder: ${escapeHtml(e.message)}</div>`;
+    setStatus('error', 'Could not reach Supabase — showing the last copy on this device');
   }
 }
 
-$('pickerCrumbs').addEventListener('click', e => {
-  const i = e.target.dataset.crumb;
-  if(i === undefined) return;
-  picker.stack = picker.stack.slice(0, parseInt(i, 10) + 1);
-  loadPickerFolder();
-});
-$('pickerList').addEventListener('click', e => {
-  const row = e.target.closest('.pick-row');
-  if(!row) return;
-  if(row.dataset.folder){
-    picker.stack.push({ id: row.dataset.folder, name: row.dataset.name });
-    loadPickerFolder();
-  } else if(row.dataset.file){
-    chooseDataFile({ id: row.dataset.file, name: row.dataset.name, path: pickerPath(row.dataset.name) });
-  }
-});
-$('pickerCancelBtn').addEventListener('click', closePicker);
-$('pickerNewBtn').addEventListener('click', async () => {
-  const name = prompt('New folder name', picker.mode === 'file' ? 'Action Tracker' : 'action-tracker-files');
-  if(!name) return;
-  const cur = picker.stack[picker.stack.length - 1];
-  const base = cur.id === 'root' ? '/me/drive/root/children' : `/me/drive/items/${cur.id}/children`;
+/* Nothing saved in Supabase for this sign-in yet: ask where the first copy comes from.
+   Nothing in OneDrive is changed or deleted by any of these choices. */
+let firstBusy = false;
+async function firstRun(){
+  if(firstBusy) return; firstBusy = true;
   try{
-    const f = await graphJson(base, { method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ name: safeName(name), folder:{}, '@microsoft.graph.conflictBehavior':'rename' }) });
-    picker.stack.push({ id: f.id, name: f.name });
-    loadPickerFolder();
-  }catch(e){ alert('Could not create folder: ' + e.message); }
-});
-$('pickerActionBtn').addEventListener('click', async () => {
-  const cur = picker.stack[picker.stack.length - 1];
-  if(picker.mode === 'folder'){
-    attachFolder = { id: cur.id, name: cur.name, path: pickerPath() };
-    lsSet(LS.attach, attachFolder);
-    updateSettingsUI(); renderAttachList(); closePicker();
-    return;
-  }
-  // Create a new, empty data file in this folder
+    const here = items.length;
+    const opts = ['Copy from the old OneDrive file'];
+    if(here) opts.push(`Use what is on this device (${here} action${here === 1 ? '' : 's'})`);
+    opts.push('Start empty');
+    opts.push('Not now');
+    const c = await askChoice('Your actions are not in Supabase yet',
+      'Nothing is saved in Supabase for this sign-in. Where should the first copy come from?', opts);
+    if(c === 0) await firstCopyFromOneDrive();
+    else if(here && c === 1){ insertOk = true; setDbRev(0); await saveNow(); }
+    else if(c === opts.length - 2){ items = []; pendingOps = []; persistLocal(); insertOk = true; setDbRev(0);
+      commit({ type:'replaceAll', items: [] }); }
+    else setStatus('', 'Not set up yet');
+  }catch(e){ console.error(e); setStatus('error', 'Could not set up the first copy: ' + (e.message || e)); }
+  finally{ firstBusy = false; render(); }
+}
+
+async function firstCopyFromOneDrive(){
+  if(!(await msSignedIn(true))){ setStatus('', 'Sign in to Microsoft first, then choose this again'); return; }
+  const txt = await graphGetText(ONEDRIVE_DATA_PATH);
+  if(txt === null){ alert('There is no action file in OneDrive at ' + ONEDRIVE_DATA_PATH); setStatus('', 'Not set up yet'); return; }
+  let obj; try{ obj = JSON.parse(txt); }catch(e){ alert('The OneDrive file is not valid JSON.'); return; }
+  const list = Array.isArray(obj) ? obj : (obj.actions || []);
+  if(!list.length){ alert('The OneDrive file holds no actions, so nothing was copied.'); setStatus('', 'Not set up yet'); return; }
+  const when = obj.savedAt ? new Date(obj.savedAt).toLocaleString('en-AU') : 'an unknown time';
+  const c = await askChoice('Copy the OneDrive actions to Supabase?',
+    `The OneDrive file holds ${list.length} action${list.length === 1 ? '' : 's'}, last saved ${when}. A safety copy of it is kept in the Backup folder before the one-way copy first overwrites it.`,
+    ['Copy them', 'Cancel']);
+  if(c !== 0) return;
+  items = list; pendingOps = []; persistLocal(); insertOk = true; setDbRev(0); render();
+  commit({ type:'replaceAll', items: list });
+}
+
+/* ---------------- Supabase sign-in ---------------- */
+function showSignIn(msg){
+  $('gateTitle').textContent = 'Action Tracker';
+  $('gateText').textContent = 'Sign in with the Browser Tool email — the same one the Exercise Tool uses. This device then stays signed in.';
+  $('gateBtn').style.display = 'none';
+  $('sbForm').style.display = 'block';
+  const err = $('sbErr');
+  err.style.display = msg ? 'block' : 'none'; err.textContent = msg || '';
+  const remembered = lsGet(LS.email, '') || '';
+  if(remembered && !$('sbEmail').value) $('sbEmail').value = remembered;
+  $('gate').classList.add('open');
+  setTimeout(() => { const f = $(remembered ? 'sbPw' : 'sbEmail'); if(f) f.focus(); }, 60);
+}
+$('sbForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  if(!sb) return;
+  const go = $('sbGo'), err = $('sbErr');
+  go.disabled = true; err.style.display = 'none';
+  const email = $('sbEmail').value.trim();
   try{
-    const r = await graph(childRef(cur.id, DATA_FILE_NAME) + ':/content?@microsoft.graph.conflictBehavior=fail', {
-      method:'PUT', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({ schema:'action-tracker/1', savedAt:new Date().toISOString(), actions:[] }, null, 2)
+    const r = await sb.auth.signInWithPassword({ email, password: $('sbPw').value });
+    if(r.error) throw r.error;
+    lsSet(LS.email, email);
+    $('sbPw').value = '';
+    $('sbForm').style.display = 'none';
+    hideGate();
+    await enterApp(r.data.user);
+  }catch(x){
+    err.textContent = sbFail(x); err.style.display = 'block'; go.disabled = false;
+  }finally{ go.disabled = false; }
+});
+
+async function enterApp(u){
+  sbUser = u;
+  updateSettingsUI();
+  try{ await loadFromDb(); }
+  catch(e){ console.error(e); setStatus('error', sbFail(e)); }
+  // Microsoft is not needed to use the tracker; take a silent token only to keep the copy fresh.
+  if(msalApp && account) queueMirror(4000);
+}
+
+async function sbSignOut(){
+  if(pendingOps.length && !confirm('Some changes have not reached Supabase yet. Sign out anyway? They will be lost.')) return;
+  try{ await sb.auth.signOut(); }catch(e){ console.error(e); }
+  sbUser = null; items = []; pendingOps = []; setDbRev(0); insertOk = false;
+  lsSet(LS.items, []); lsSet(LS.ops, []);
+  $('settingsBackdrop').classList.remove('open');
+  render(); setStatus('', 'Signed out'); showSignIn();
+}
+
+/* ---------------- Backup ---------------- */
+function backupMsg(text, warn){
+  const m = $('backupMsg');
+  if(!m) return;
+  m.textContent = text || '';
+  m.style.color = warn ? 'var(--high)' : 'var(--text-faint)';
+}
+function stamp(){
+  const d = new Date(), p = n => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}`;
+}
+/* Must match Get-BackupName in browser-tools-backup.ps1 */
+function backupName(){ return `action-backup-${stamp()}.json.gz`; }
+function fileBackupName(id, name){
+  let n = name || 'file';
+  n = n.replace(/[\\/:*?"<>|#%]+/g, '-');
+  if(n.length > 80) n = n.slice(-80);
+  n = n.replace(/[. ]+$/, '');
+  return id + ' ' + n;
+}
+async function gzipText(text){
+  const cs = new CompressionStream('gzip'), w = cs.writable.getWriter();
+  w.write(new TextEncoder().encode(text)); w.close();
+  return new Uint8Array(await new Response(cs.readable).arrayBuffer());
+}
+async function gunzipBytes(bytes){
+  const ds = new DecompressionStream('gzip'), w = ds.writable.getWriter();
+  w.write(bytes); w.close();
+  return new Response(ds.readable).text();
+}
+function backupPayload(){
+  const atts = items.flatMap(i => (i.attachments || []).filter(a => a.sb));
+  return {
+    app: 'action-tracker', version: 1, source: location.origin + location.pathname,
+    made: new Date().toISOString(),
+    counts: { docs: 1 },
+    summary: { actions: items.length, open: items.filter(i => i.status !== 'Closed').length, files: atts.length },
+    docs: [{ key: DOC_KEY, rev: dbRev, data: docPayload() }]
+  };
+}
+
+async function backupToOneDrive(){
+  if(!sbOk()){ backupMsg('Sign in first.', true); return; }
+  backupMsg('Signing in to Microsoft…');
+  if(!(await msSignedIn(true))){ backupMsg('Microsoft sign-in was not completed, so nothing was backed up.', true); return; }
+  try{
+    backupMsg('Backing up…');
+    await ensureFolderChain(BACKUP_FOLDER);
+    const payload = backupPayload();
+    const gz = await gzipText(JSON.stringify(payload));
+    await graphPutBytes(BACKUP_FOLDER + '/' + backupName(), gz, 'application/gzip');
+
+    const atts = items.flatMap(i => (i.attachments || []).filter(a => a.sb));
+    let copied = 0, missed = 0;
+    if(atts.length){
+      await ensureFolderChain(BACKUP_FOLDER + '/Files');
+      for(const a of atts){
+        backupMsg(`Backing up files… ${copied + missed + 1} of ${atts.length}`);
+        try{
+          const url = await signedUrlFor(a);
+          const blob = await (await fetch(url)).blob();
+          await graphPutBytes(BACKUP_FOLDER + '/Files/' + fileBackupName(a.id, a.name),
+                              new Uint8Array(await blob.arrayBuffer()), a.type || 'application/octet-stream');
+          copied++;
+        }catch(e){ console.error(e); missed++; }
+      }
+    }
+    backupMsg(`Backed up ${items.length} action${items.length === 1 ? '' : 's'}`
+      + (atts.length ? ` and ${copied} file${copied === 1 ? '' : 's'}` : '')
+      + (missed ? ` — ${missed} file${missed === 1 ? '' : 's'} could not be read` : '') + '.', !!missed);
+  }catch(e){ console.error(e); backupMsg('Backup failed: ' + (e.message || e), true); }
+}
+
+async function restoreBackup(file){
+  try{
+    backupMsg('Reading the backup…');
+    let text;
+    if(/\.gz$/i.test(file.name)) text = await gunzipBytes(new Uint8Array(await file.arrayBuffer()));
+    else text = await file.text();
+    const obj = JSON.parse(text);
+    const list = obj.docs && obj.docs[0] ? (obj.docs[0].data.actions || []) : (obj.actions || []);
+    if(!Array.isArray(list) || !list.length){ backupMsg('That file holds no actions.', true); return; }
+    const c = await askChoice('Restore this backup?',
+      `The backup holds ${list.length} action${list.length === 1 ? '' : 's'}, made ${obj.made ? new Date(obj.made).toLocaleString('en-AU') : 'at an unknown time'}. `
+      + `This tracker currently holds ${items.length}.`,
+      ['Add only what is missing', 'Replace everything with the backup', 'Cancel']);
+    if(c === 0){
+      const have = new Set(items.map(i => i.id));
+      const add = list.filter(i => !have.has(i.id));
+      if(!add.length){ backupMsg('Nothing was missing — no changes made.'); return; }
+      commit({ type:'replaceAll', items: items.concat(add) });
+      backupMsg(`Added ${add.length} action${add.length === 1 ? '' : 's'} that were missing.`);
+    } else if(c === 1){
+      commit({ type:'replaceAll', items: list });
+      backupMsg(`Replaced everything with the backup (${list.length} actions).`);
+    }
+  }catch(e){ console.error(e); backupMsg('Could not read that backup: ' + (e.message || e), true); }
+}
+
+/* One-time move of files attached before the switch: read each from OneDrive, put it in the
+   bucket, and point the action at the new copy. The OneDrive originals are left alone. */
+async function copyOldAttachments(){
+  if(!sbOk()){ backupMsg('Sign in first.', true); return; }
+  const old = items.flatMap(i => (i.attachments || []).filter(a => !a.sb && a.storedName).map(a => ({ action:i, att:a })));
+  if(!old.length){ backupMsg('There are no old OneDrive attachments to copy.'); return; }
+  backupMsg('Signing in to Microsoft…');
+  if(!(await msSignedIn(true))){ backupMsg('Microsoft sign-in was not completed.', true); return; }
+  const folder = attachFolder ? attachFolder.id : await ensureFolderChain(OLD_ATTACH_PATH);
+  let done = 0, missing = [];
+  for(const { action, att } of old){
+    backupMsg(`Copying attachments… ${done + missing.length + 1} of ${old.length}`);
+    try{
+      const r = await graph(childRef(folder, att.storedName) + ':/content');
+      if(!r.ok) throw await graphError(r);
+      const blob = await r.blob();
+      const id = newFileId();
+      const up = await sb.storage.from(FILE_BUCKET).upload(fileKey(id), blob, {
+        contentType: blob.type || 'application/octet-stream', upsert: true });
+      if(up.error) throw up.error;
+      const fresh = items.find(i => i.id === action.id);
+      if(fresh){
+        fresh.attachments = (fresh.attachments || []).map(a => a.storedName === att.storedName
+          ? { id, name:a.name, size:a.size || blob.size, type:blob.type || '', sb:true, addedAt:a.addedAt, oldName:a.storedName }
+          : a);
+        upsertItem(fresh);
+      }
+      done++;
+    }catch(e){ console.error(e); missing.push(att.name); }
+  }
+  backupMsg(`Copied ${done} file${done === 1 ? '' : 's'}.`
+    + (missing.length ? ` Not found in OneDrive: ${missing.slice(0, 5).join(', ')}${missing.length > 5 ? '…' : ''}` : ''), !!missing.length);
+}
+
+$('backupBtn').addEventListener('click', backupToOneDrive);
+$('copyOldBtn').addEventListener('click', copyOldAttachments);
+$('restoreBtn').addEventListener('click', () => $('importInput').click());
+
+/* ---------------- Choice dialog ---------------- */
+/* A small "which do you want?" box, used for the first copy and for restores. */
+function askChoice(title, text, options){
+  return new Promise(resolve => {
+    const back = document.createElement('div');
+    back.className = 'modal-backdrop top open';
+    back.innerHTML = `<div class="modal" style="max-width:460px">
+      <h3>${escapeHtml(title)}</h3>
+      <p class="modal-intro" style="display:block">${escapeHtml(text)}</p>
+      <div class="choice-list">${options.map((o,i) =>
+        `<button class="btn ${i === 0 ? '' : 'btn-ghost'}" data-choice="${i}">${escapeHtml(o)}</button>`).join('')}</div>
+    </div>`;
+    document.body.appendChild(back);
+    const done = v => { back.remove(); resolve(v); };
+    back.addEventListener('click', e => {
+      if(e.target === back) return done(-1);
+      const c = e.target.dataset.choice;
+      if(c !== undefined) done(parseInt(c, 10));
     });
-    if(r.status === 409){ alert('There is already an ' + DATA_FILE_NAME + ' in this folder — tap it in the list to use it.'); return; }
-    if(!r.ok) throw await graphError(r);
-    const meta = await r.json();
-    chooseDataFile({ id: meta.id, name: meta.name, path: pickerPath(meta.name) });
-  }catch(e){ alert('Could not create the file: ' + e.message); }
-});
-
-async function chooseDataFile(f){
-  if(dataFile && f.id !== dataFile.id && pendingOps.length &&
-     !confirm('Some changes have not been saved to the current file. Switch anyway? They will be discarded.')) return;
-  if(!dataFile || f.id !== dataFile.id){ pendingOps = []; eTag = null; }
-  dataFile = f;
-  lsSet(LS.dataFile, dataFile);
-  closePicker(); hideGate(); updateSettingsUI();
-  try{ await loadFromDrive(); }
-  catch(e){ setStatus('error', 'Could not read that file: ' + e.message); }
+  });
 }
+
+/* ---------------- Microsoft: only for the OneDrive copy, backups and old attachments ---------------- */
+/* Signing in to Microsoft is no longer needed to use the tracker, so it happens only when a
+   button needs it. `interactive` allows a sign-in prompt; otherwise a silent token is tried. */
+async function msSignedIn(interactive){
+  if(!msalApp) return false;
+  if(!account){
+    if(!interactive) return false;
+    try{ await signIn(); }catch(e){ return false; }
+    account = msalApp.getActiveAccount() || msalApp.getAllAccounts()[0] || null;
+    if(!account) return false;
+  }
+  try{ await getToken(); return true; }
+  catch(e){ return false; }
+}
+
+/* ---------------- One-way copy to OneDrive ----------------
+   Other things still read action-tracker-data.json from OneDrive: the Project Manager, the
+   Calendar's due-action pills, WeekAhead.ps1 and the Touch Dashboard. While Microsoft is
+   signed in, each save is copied there in the old format so all of them keep working. */
+let mirror = { rev:0, at:0, safe:false, state:'idle', err:'' }, mirrorTimer = null, mirrorBusy = false;
+try{ const m = lsGet(LS.mirror, null); if(m) Object.assign(mirror, { rev:+m.rev || 0, at:+m.at || 0, safe:!!m.safe }); }catch(e){}
+const saveMirrorMeta = () => lsSet(LS.mirror, { rev:mirror.rev, at:mirror.at, safe:mirror.safe });
+const mirrorBehind = () => dbRev > 0 && mirror.rev !== dbRev;
+
+function queueMirror(delay = 2500){
+  clearTimeout(mirrorTimer);
+  if(!dbRev || !account){ updateSettingsUI(); return; }
+  mirrorTimer = setTimeout(() => runMirror(), delay);
+}
+async function runMirror(force = false){
+  if(mirrorBusy || !dbRev) return;
+  if(!force && !mirrorBehind()){ mirror.state = 'ok'; return; }
+  if(pendingOps.length && !force){ queueMirror(4000); return; }
+  if(!(await msSignedIn(false))){ mirror.state = 'idle'; updateSettingsUI(); return; }
+  mirrorBusy = true; mirror.state = 'saving';
+  const sendRev = dbRev;
+  try{
+    if(!mirror.safe){
+      // Keep the file as it was before anything overwrote it, once.
+      const old = await graphGetText(ONEDRIVE_DATA_PATH);
+      if(old && old.trim()){
+        await ensureFolderChain(BACKUP_FOLDER);
+        await graphPutText(BACKUP_FOLDER + '/action-tracker-data-before-supabase.json', old);
+      }
+      mirror.safe = true; saveMirrorMeta();
+    }
+    await graphPutText(ONEDRIVE_DATA_PATH, JSON.stringify(docPayload(), null, 2));
+    mirror.rev = sendRev; mirror.at = Date.now(); mirror.state = 'ok'; mirror.err = ''; saveMirrorMeta();
+  }catch(e){
+    console.error(e); mirror.state = 'error'; mirror.err = e.message || String(e);
+  }finally{ mirrorBusy = false; updateSettingsUI(); }
+  if(mirror.state === 'ok' && mirrorBehind()) queueMirror(1500);
+}
+function mirrorText(){
+  if(!account) return 'Not signed in to Microsoft — the copy is not being updated';
+  if(mirror.state === 'saving') return 'Updating…';
+  if(mirror.state === 'error') return 'Last update failed: ' + mirror.err;
+  if(!mirror.at) return 'Not updated from Supabase yet';
+  const mins = Math.round((Date.now() - mirror.at) / 60000);
+  const ago = mins < 1 ? 'just now' : mins < 60 ? mins + ' min ago' : Math.round(mins / 60) + ' h ago';
+  return (mirrorBehind() ? 'Behind — last updated ' : 'Up to date · ') + ago;
+}
+
+/* The OneDrive file/folder picker is gone: the actions live in Supabase and the OneDrive copy,
+   backups and old attachments all sit at fixed paths, so there is nothing left to choose. */
 
 /* ---------------- Settings ---------------- */
 function updateSettingsUI(){
   $('setVersion').textContent = VERSION;
-  $('setAccount').textContent = account ? account.username : '—';
-  $('acctLabel').textContent = account ? account.username : '';
-  $('setDataName').textContent = dataFile ? dataFile.name : 'Not chosen';
-  $('setDataPath').textContent = dataFile ? dataFile.path : '';
-  $('setAttachName').textContent = attachFolder ? attachFolder.name : 'Not chosen';
-  $('setAttachPath').textContent = attachFolder ? attachFolder.path : '';
+  const m = $('setMirror'); if(m) m.textContent = mirrorText();
+  const sd = $('setStoreDetail');
+  if(sd) sd.textContent = sbUser ? (sbUser.email || '') + (dbRev ? ' · version ' + dbRev : '') : 'Not signed in';
+  $('setAccount').textContent = sbUser ? (sbUser.email || 'Signed in') : '—';
+  $('acctLabel').textContent = sbUser ? (sbUser.email || '') : '';
 }
 $('settingsBtn').addEventListener('click', () => { updateSettingsUI(); $('settingsBackdrop').classList.add('open'); });
 $('settingsCloseBtn').addEventListener('click', () => $('settingsBackdrop').classList.remove('open'));
 $('settingsBackdrop').addEventListener('click', e => { if(e.target.id === 'settingsBackdrop') e.target.classList.remove('open'); });
-$('signOutBtn').addEventListener('click', signOut);
-$('changeDataBtn').addEventListener('click', () => openPicker('file'));
-$('changeAttachBtn').addEventListener('click', () => openPicker('folder'));
+$('signOutBtn').addEventListener('click', sbSignOut);
 $('refreshBtn').addEventListener('click', () => refreshFromRemote(false));
+$('mirrorNowBtn').addEventListener('click', async () => {
+  backupMsg('Updating the OneDrive copy…');
+  if(!(await msSignedIn(true))){ backupMsg('Microsoft sign-in was not completed.', true); return; }
+  await runMirror(true);
+  backupMsg(mirror.state === 'ok' ? 'OneDrive copy updated.' : 'Could not update the copy: ' + mirror.err, mirror.state !== 'ok');
+  updateSettingsUI();
+});
 
 $('exportBtn').addEventListener('click', () => {
   const blob = new Blob([JSON.stringify({ schema:'action-tracker/1', savedAt:new Date().toISOString(), actions:items }, null, 2)], { type:'application/json' });
@@ -1021,39 +1302,28 @@ $('exportBtn').addEventListener('click', () => {
 $('importBtn').addEventListener('click', () => $('importInput').click());
 $('importInput').addEventListener('change', async e => {
   const f = e.target.files[0]; e.target.value = '';
-  if(!f) return;
-  try{
-    const parsed = JSON.parse(await f.text());
-    const list = Array.isArray(parsed) ? parsed : (parsed.actions || []);
-    if(!confirm('Replace all ' + items.length + ' current actions with the ' + list.length + ' in this file?')) return;
-    commit({ type:'replaceAll', items:list });
-  }catch(err){ alert('That file could not be read as tracker data.'); }
+  if(f) await restoreBackup(f);
 });
 
-/* ---------------- Attachments ---------------- */
-async function uploadToFolder(file, storedName, onProgress){
-  if(file.size <= SIMPLE_UPLOAD_MAX){
-    const r = await graph(childRef(attachFolder.id, storedName) + ':/content', { method:'PUT', body:file });
-    if(!r.ok) throw await graphError(r);
-    onProgress(1);
-    return;
-  }
-  const sess = await graphJson(childRef(attachFolder.id, storedName) + ':/createUploadSession', {
-    method:'POST', headers:{'Content-Type':'application/json'},
-    body: JSON.stringify({ item:{ '@microsoft.graph.conflictBehavior':'replace' } })
+/* ---------------- Attachments (Supabase Storage) ----------------
+   Files live in the private bucket `action-files` under the signed-in user's own folder.
+   Records are {id, name, size, type, sb:true}. Files attached before the move have a
+   `storedName` and no `sb` flag; Settings → Backup → "Copy old attachments" brings those over. */
+const fileKey = id => sbUser.id + '/' + id;
+const newFileId = () => 'f_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 8);
+
+async function uploadToBucket(file, id, onProgress){
+  onProgress(0.05);
+  const r = await sb.storage.from(FILE_BUCKET).upload(fileKey(id), file, {
+    contentType: file.type || 'application/octet-stream', upsert: true
   });
-  let start = 0;
-  while(start < file.size){
-    const end = Math.min(start + CHUNK, file.size);
-    const r = await fetch(sess.uploadUrl, {
-      method:'PUT',
-      headers:{ 'Content-Range': `bytes ${start}-${end - 1}/${file.size}` },
-      body: file.slice(start, end)
-    });
-    if(!(r.ok || r.status === 202)) throw new Error('Upload failed (' + r.status + ')');
-    start = end;
-    onProgress(start / file.size);
-  }
+  if(r.error) throw r.error;
+  onProgress(1);
+}
+async function signedUrlFor(att){
+  const r = await sb.storage.from(FILE_BUCKET).createSignedUrl(fileKey(att.id), 3600);
+  if(r.error) throw r.error;
+  return r.data.signedUrl;
 }
 
 function attachMsg(text, warn){
@@ -1064,11 +1334,11 @@ function attachMsg(text, warn){
 }
 
 $('attachBtn').addEventListener('click', () => {
-  if(!attachFolder){ attachMsg('Pick an attachments folder first, then tap Attach again.', true); openPicker('folder'); return; }
+  if(!sbOk()){ attachMsg('Sign in first, then tap Attach again.', true); return; }
   $('attachInput').click();
 });
 const IMAGE_RE = /\.(png|jpe?g|gif|webp|heic|bmp)$/i;
-const thumbCache = new Map();   // storedName -> preview URL
+const thumbCache = new Map();   // file id -> preview URL
 
 function screenshotName(type){
   const d = new Date(), p = n => String(n).padStart(2, '0');
@@ -1078,15 +1348,15 @@ function screenshotName(type){
 
 async function addFiles(files){
   if(!files.length) return;
-  if(!attachFolder){ attachMsg('Pick an attachments folder first, then try again.', true); openPicker('folder'); return; }
+  if(!sbOk()){ attachMsg('Sign in first, then try again.', true); return; }
   $('attachBtn').disabled = true; $('pasteBtn').disabled = true; $('saveBtn').disabled = true;
   for(const file of files){
     const name = (file.name && file.name !== 'image.png') ? file.name : screenshotName(file.type);
-    const stored = modalDraftId + '__' + safeName(name);
+    const id = newFileId();
     try{
-      await uploadToFolder(file, stored, pr => attachMsg('Uploading ' + name + ' … ' + Math.round(pr * 100) + '%'));
-      const att = { storedName: stored, name, size: file.size, addedAt: new Date().toISOString() };
-      if(IMAGE_RE.test(name)) thumbCache.set(stored, URL.createObjectURL(file));   // instant preview
+      await uploadToBucket(file, id, pr => attachMsg('Uploading ' + name + ' … ' + Math.round(pr * 100) + '%'));
+      const att = { id, name, size: file.size, type: file.type || '', sb: true, addedAt: new Date().toISOString() };
+      if(IMAGE_RE.test(name)) thumbCache.set(id, URL.createObjectURL(file));   // instant preview
       modalAttachments.push(att); modalNewUploads.push(att);
       renderAttachList();
       attachMsg('');
@@ -1140,20 +1410,23 @@ backdrop.addEventListener('drop', e => {
 });
 
 async function openAttachment(att){
+  if(!att.sb){
+    alert('This file was attached before the move to Supabase and still sits in OneDrive.\n\n'
+        + 'Settings → Backup → "Copy old attachments" brings them across; after that it opens here.');
+    return;
+  }
   const w = window.open('', '_blank');   // open synchronously so iOS doesn't block it
   try{
-    const meta = await graphJson(childRef(attachFolder.id, att.storedName) + '?$select=webUrl');
-    if(w) w.location.href = meta.webUrl; else location.href = meta.webUrl;
+    const url = await signedUrlFor(att);
+    if(w) w.location.href = url; else location.href = url;
   }catch(e){
     if(w) w.close();
-    alert(e.status === 404
-      ? 'That file is not in the attachments folder. It may have been moved, or a different folder is selected in Settings.'
-      : 'Could not open the file: ' + e.message);
+    alert('Could not open the file: ' + (e.message || e));
   }
 }
 function deleteRemote(att){
-  if(!attachFolder) return;
-  graph(childRef(attachFolder.id, att.storedName), { method:'DELETE' }).catch(() => {});
+  if(!att.sb || !sbOk()) return;   // old OneDrive files are left where they are
+  sb.storage.from(FILE_BUCKET).remove([fileKey(att.id)]).catch(() => {});
 }
 
 function renderAttachList(){
@@ -1163,12 +1436,12 @@ function renderAttachList(){
   modalAttachments.forEach((att, idx) => {
     const row = document.createElement('div');
     row.className = 'attach-row';
-    const isImg = IMAGE_RE.test(att.name);
+    const isImg = IMAGE_RE.test(att.name) && att.sb;
     row.innerHTML = `
       ${isImg
-        ? `<img class="attach-thumb" data-attopen="${idx}" data-thumb="${escapeHtml(att.storedName)}" alt="">`
+        ? `<img class="attach-thumb" data-attopen="${idx}" data-thumb="${escapeHtml(att.id)}" alt="">`
         : `<span class="attach-icon">📎</span>`}
-      <span class="attach-name" title="${escapeHtml(att.name)}">${escapeHtml(att.name)}</span>
+      <span class="attach-name" title="${escapeHtml(att.name)}">${escapeHtml(att.name)}${att.sb ? '' : ' <span class="attach-old">in OneDrive</span>'}</span>
       <span class="attach-size">${fmtSize(att.size || 0)}</span>
       <button class="btn btn-ghost btn-small" data-attopen="${idx}">Open</button>
       <button class="btn btn-ghost btn-small" data-attremove="${idx}">✕</button>`;
@@ -1177,16 +1450,15 @@ function renderAttachList(){
   loadThumbs();
 }
 
-// Fill in previews: locally for files just uploaded, otherwise OneDrive's own thumbnail
+// Previews: the local copy for a file just uploaded, otherwise a short-lived signed URL
 async function loadThumbs(){
   for(const img of $('attachList').querySelectorAll('img[data-thumb]')){
-    const stored = img.dataset.thumb;
-    if(thumbCache.has(stored)){ img.src = thumbCache.get(stored); continue; }
-    if(!attachFolder) continue;
+    const id = img.dataset.thumb;
+    if(thumbCache.has(id)){ img.src = thumbCache.get(id); continue; }
+    if(!sbOk()) continue;
     try{
-      const meta = await graphJson(childRef(attachFolder.id, stored) + '?$expand=thumbnails');
-      const url = meta.thumbnails && meta.thumbnails[0] && (meta.thumbnails[0].small || {}).url;
-      if(url){ thumbCache.set(stored, url); img.src = url; }
+      const url = await signedUrlFor({ id });
+      thumbCache.set(id, url); img.src = url;
     }catch(e){ /* preview is optional */ }
   }
 }
@@ -1194,11 +1466,12 @@ async function loadThumbs(){
 $('attachList').addEventListener('click', e => {
   const o = e.target.dataset.attopen, r = e.target.dataset.attremove;
   if(o !== undefined){
-    if(!attachFolder){ openPicker('folder'); return; }
     openAttachment(modalAttachments[+o]);
   } else if(r !== undefined){
     const att = modalAttachments[+r];
-    if(!confirm('Remove "' + att.name + '"? The file will be deleted from OneDrive when you save.')) return;
+    const where = att.sb ? 'The file will be deleted from Supabase when you save.'
+                         : 'The file stays in OneDrive; only the link to it is removed.';
+    if(!confirm('Remove "' + att.name + '"? ' + where)) return;
     modalAttachments.splice(+r, 1);
     const ni = modalNewUploads.indexOf(att);
     if(ni > -1){ modalNewUploads.splice(ni, 1); deleteRemote(att); }
@@ -1689,7 +1962,7 @@ $('deleteBtn').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => {
   if(document.visibilityState !== 'visible') return;
   render();                                   // date may have rolled over
-  if(account && dataFile && !backdrop.classList.contains('open')) refreshFromRemote(true);
+  if(sbOk() && !backdrop.classList.contains('open')) refreshFromRemote(true);
 });
 window.addEventListener('online', () => { if(pendingOps.length) saveNow(); });
 let resizeTimer;
@@ -1698,24 +1971,15 @@ window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer
 (async function init(){
   // MSAL loads this same page inside hidden iframes (silent token renewal) and popup windows for its
   // own bookkeeping. Those copies must bail out before any MSAL call, or they consume the sign-in
-  // result the real window is waiting for. Checked first, ahead of initAuth().
+  // result the real window is waiting for.
   if((window.name && window.name.indexOf('msal.') === 0) || (FRAMED && /[#&?](code|error|state)=/.test(location.hash))) return;
 
   items = lsGet(LS.items, []);
   pendingOps = lsGet(LS.ops, []);
-  dataFile = lsGet(LS.dataFile, null);
-  attachFolder = lsGet(LS.attach, null);
+  attachFolder = lsGet(LS.attach, null);     // only used to find files attached before the move
   groupSubs = lsGet(LS.group, false) === true;
   if(FRAMED) document.body.classList.add('framed');
   render();
-
-  if(!CONFIG.clientId || CONFIG.clientId.startsWith('PASTE')){
-    showGate('One setup step left', 'Open index.html in a text editor and paste your Application (client) ID into CONFIG near the top of the script.');
-    setStatus('error', 'Not configured');
-    return;
-  }
-  try{ await initAuth(); }
-  catch(e){ showGate('Sign-in problem', e.message, 'Reload', () => location.reload()); setStatus('error', 'Sign-in problem'); return; }
 
   if(FRAMED){
     ['openFullLink', 'gateFullLink'].forEach(id => {
@@ -1724,26 +1988,26 @@ window.addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer
     });
   }
 
-  if(!account){
-    if(tryAutoSignIn()) return;
-    const who = rememberedUser();
-    showGate('Action Tracker', who ? 'Continue as ' + who + '.' : 'Sign in with the Microsoft account that holds your OneDrive.', who ? 'Continue with Microsoft' : 'Sign in with Microsoft', signIn);
-    setStatus('', 'Signed out');
-    return;
-  }
-  updateSettingsUI();
+  // Microsoft is optional now: it is only needed for the OneDrive copy, backups and old
+  // attachments, so a problem there must never stop the tracker from opening.
+  try{ await initAuth(); }
+  catch(e){ console.warn('Microsoft sign-in unavailable:', e && e.message); }
+  if(account) updateSettingsUI();
 
-  if(!dataFile){
-    showGate('Choose your data file', 'Find ' + DATA_FILE_NAME + ' in your OneDrive, or create a new one.', 'Browse OneDrive', () => openPicker('file'));
-    setStatus('', 'No data file chosen');
+  if(!startSupabase()) return;
+  let user = null;
+  try{
+    const { data } = await sb.auth.getSession();
+    user = data && data.session ? data.session.user : null;
+  }catch(e){ console.error(e); }
+
+  if(!user){
+    setStatus('', 'Signed out');
+    showSignIn();
     return;
   }
   hideGate();
-  try{ await loadFromDrive(); }
-  catch(e){
-    console.error(e);
-    setStatus('error', e.status === 404 ? 'Data file not found — choose it again in Settings' : 'Could not reach OneDrive — showing last saved copy');
-  }
+  await enterApp(user);
 })();
 </script>
 </body>
